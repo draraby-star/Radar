@@ -1,0 +1,50 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>منبّه سرعة السيارة</title>
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#fbf9f6;color:#2b2320;padding:16px;max-width:520px;margin:auto}
+h1{font-size:24px}#panel{margin:12px 0;padding:24px 12px;border-radius:20px;background:#f0ebe3;text-align:center}
+#panel.over{background:#c0392b;color:#fff}#num{font-size:110px;font-weight:700;line-height:1;direction:ltr}
+.sub{font-size:14px;opacity:.8;margin:6px 0}#al{font-size:22px;font-weight:700}
+button,input,select{font:inherit;min-height:48px;border-radius:14px;border:1px solid #ccc;padding:0 16px;background:#fff;color:inherit}
+button.go{background:#2b2320;color:#fff}button.stop{background:#c0392b;color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #ddd;font-size:18px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+</style></head><body>
+<h1>منبّه سرعة السيارة</h1>
+<div id="panel"><div id="num">--</div><div>كم/س</div><div id="al"></div><div class="sub" id="st">اضغط «ابدأ» وسمح بالموقع.</div><div class="sub">أعلى سرعة: <span id="mx">0</span> كم/س</div></div>
+<div class="row"><button class="go" id="go">ابدأ</button><button id="test">جرّب الصوت</button><button id="rs">صفّر الأعلى</button></div>
+<h2>حدود التنبيه</h2><div id="list"></div>
+<div class="row"><input id="nv" type="number" inputmode="numeric" placeholder="مثلاً 120" style="width:130px" dir="ltr"><button class="go" id="add">أضف حد</button></div>
+<h2>الإعدادات</h2>
+<label class="row"><input type="checkbox" id="voice"> تنبيه صوتي بالكلام</label>
+<div class="row">كرر التنبيه كل <select id="rep"><option value="0">لا تكرر</option><option value="5">5 ثواني</option><option value="10">10 ثواني</option><option value="30">30 ثانية</option><option value="60">دقيقة</option></select></div>
+<p class="sub">كل حد بيدق مرة لما تعدّيه، وبيتفعل تاني بعد ما تنزل عنه 3 كم/س. الصفحة لازم تفضل مفتوحة والشاشة شغالة. السرعة تقريبية، وعدّاد السيارة هو المرجع. اضبط الموبايل على حامل ولا تلمسه وأنت سايق.</p>
+<script>
+const $=id=>document.getElementById(id);
+let S=JSON.parse(localStorage.getItem('spd')||'null')||{limits:[{id:1,kmh:100,on:true}],voice:true,rep:10};
+const save=()=>localStorage.setItem('spd',JSON.stringify(S));
+let ctx,watch,prev,lock,armed={},lastAl=0,mx=0;
+function render(){const l=[...S.limits].sort((a,b)=>a.kmh-b.kmh);$('list').innerHTML=l.map(x=>`<div class="item"><label><input type="checkbox" ${x.on?'checked':''} data-t="${x.id}"> <span dir="ltr">${x.kmh} km/h</span></label><button data-d="${x.id}">حذف</button></div>`).join('')||'<p class="sub">مفيش حدود.</p>';$('voice').checked=S.voice;$('rep').value=S.rep}
+$('list').onclick=e=>{const t=e.target.dataset;if(t.t){const x=S.limits.find(y=>y.id==t.t);x.on=!x.on}else if(t.d){S.limits=S.limits.filter(y=>y.id!=t.d)}else return;save();render()};
+$('add').onclick=()=>{const v=Math.round(+$('nv').value);if(v>=5&&v<=400&&!S.limits.some(l=>l.kmh===v)){S.limits.push({id:Date.now(),kmh:v,on:true});save();render()}$('nv').value=''};
+$('voice').onchange=e=>{S.voice=e.target.checked;save()};$('rep').onchange=e=>{S.rep=+e.target.value;save()};
+$('rs').onclick=()=>{mx=0;$('mx').textContent=0};
+function unlock(){try{const A=window.AudioContext||window.webkitAudioContext;ctx=ctx||new A();ctx.resume()}catch(e){}}
+function beep(n,hi){if(!ctx)return;for(let i=0;i<n;i++){const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.28;o.type='square';o.frequency.value=hi?1100:800;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.6,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.22);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.24)}}
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ar-SA';speechSynthesis.speak(u)}catch(e){}}
+function fire(k,cur){const i=[...S.limits].sort((a,b)=>a.kmh-b.kmh).findIndex(l=>l.kmh===k);beep(2+Math.min(i,2),i>0);try{navigator.vibrate([300,120,300])}catch(e){}if(S.voice)say('السرعة '+Math.round(cur)+'، تجاوزت '+k);lastAl=Date.now()}
+function onSpeed(k){$('num').textContent=Math.round(k);mx=Math.max(mx,k);$('mx').textContent=Math.round(mx);let ex=null;
+for(const l of S.limits.filter(l=>l.on)){if(k>l.kmh){if(!ex||l.kmh>ex.kmh)ex=l;if(armed[l.id]!==false){armed[l.id]=false;fire(l.kmh,k)}}else if(k<l.kmh-3)armed[l.id]=true}
+$('panel').classList.toggle('over',!!ex);$('al').textContent=ex?`تجاوزت ${ex.kmh} كم/س`:'';
+if(ex&&S.rep>0&&Date.now()-lastAl>S.rep*1000)fire(ex.kmh,k)}
+async function wl(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&watch!=null)wl()});
+function stop(){navigator.geolocation.clearWatch(watch);watch=null;try{lock&&lock.release()}catch(e){}prev=null;$('go').textContent='ابدأ';$('go').className='go';$('num').textContent='--';$('panel').classList.remove('over');$('al').textContent='';$('st').textContent='متوقف.'}
+$('go').onclick=()=>{if(watch!=null)return stop();unlock();if(!navigator.geolocation){$('st').textContent='المتصفح مش بيدعم GPS';return}armed={};$('st').textContent='بدور على GPS...';beep(1);wl();$('go').textContent='إيقاف';$('go').className='stop';
+watch=navigator.geolocation.watchPosition(p=>{const c=p.coords;let ms=(typeof c.speed==='number'&&!isNaN(c.speed))?c.speed:null;
+if(ms==null&&prev){const dt=(p.timestamp-prev.t)/1000;if(dt>.5){const r=Math.PI/180,R=6371000,a=Math.sin((c.latitude-prev.la)*r/2)**2+Math.cos(prev.la*r)*Math.cos(c.latitude*r)*Math.sin((c.longitude-prev.lo)*r/2)**2;ms=2*R*Math.asin(Math.sqrt(a))/dt}}
+prev={la:c.latitude,lo:c.longitude,t:p.timestamp};if(ms!=null){$('st').textContent='شغال · دقة ±'+Math.round(c.accuracy)+' م';onSpeed(Math.max(0,ms*3.6))}},
+e=>{$('st').textContent=e.code==1?'إذن الموقع مرفوض. فعّله من إعدادات المتصفح.':'مشكلة في GPS، بحاول تاني.';if(e.code==1)stop()},{enableHighAccuracy:true,maximumAge:0,timeout:15000})};
+$('test').onclick=()=>{unlock();beep(3,true);if(S.voice)say('تجربة التنبيه');try{navigator.vibrate(200)}catch(e){}};
+render();
+</script></body></html>
